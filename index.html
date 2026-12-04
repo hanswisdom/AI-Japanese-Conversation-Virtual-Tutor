@@ -52,6 +52,7 @@
       justify-content: center;
       align-items: center;
       min-height: 100vh;
+      min-height: 100dvh;
       padding: 12px;
     }
 
@@ -60,6 +61,7 @@
       width: 100%;
       max-width: 760px;
       height: 96vh;
+      height: 96dvh;
       background: var(--card-bg);
       border-radius: var(--radius-lg);
       box-shadow: var(--shadow-md);
@@ -953,8 +955,8 @@
         align-items: stretch;
       }
       .app-container {
+        height: 100vh;  /* 舊版瀏覽器降級（必須放前面，否則會蓋掉 dvh） */
         height: 100dvh; /* 使用 dvh 讓 iOS Safari 動態工具欄也能正確計算 */
-        height: 100vh;  /* 舊版瀏覽器降級 */
         border-radius: 0;
         border: none;
         max-width: 100%;
@@ -1215,9 +1217,9 @@
         <div class="modal-body">
           <div class="form-group">
             <label class="form-label">選擇 AI 核心供應商：</label>
-            <select class="form-select" id="cfgProvider" onchange="updateProviderFields()">
-              <option value="free_cloud" selected>🌟 免費雲端 AI (內建 GPT 大腦，免金鑰開箱即用)</option>
-              <option value="grok">⚡ xAI Grok (grok-beta 原裝接入)</option>
+            <select class="form-select" id="cfgProvider" onchange="onProviderChange()">
+              <option value="free_cloud" selected>🌟 免費雲端 AI (第三方免費服務，免金鑰；可能限流)</option>
+              <option value="grok">⚡ xAI Grok (grok-4.3)</option>
               <option value="openai">🤖 OpenAI (ChatGPT gpt-4o-mini)</option>
               <option value="dify">🚀 Dify App API (原專案推薦)</option>
               <option value="deepseek">🐋 DeepSeek (deepseek-chat)</option>
@@ -1225,7 +1227,7 @@
               <option value="offline">🌸 本機離線模擬 (純單機備用)</option>
             </select>
             <span class="form-tip" id="providerHelp">
-              🌟 預設啟用免費雲端 AI 核心：完全免費、免金鑰！さくら先生會像真人一樣根據您的發言靈活對話與智慧糾錯。
+              🌟 預設啟用免費雲端 AI：免金鑰，さくら先生會根據您的發言靈活對話與糾錯。（對話內容會送至第三方免費服務 Pollinations 處理，請勿輸入個人隱私資訊；使用人數多時可能被限流，屆時會自動改用離線模式。）
             </span>
           </div>
 
@@ -1242,8 +1244,8 @@
           <div class="form-group">
             <label class="form-label">學習者程度設定：</label>
             <select class="form-select" id="cfgLevel">
-              <option value="beginner">初級 (Beginner) - 溫柔引導、放慢語速、多鼓勵</option>
-              <option value="intermediate" selected>中級 (Intermediate) - 自然會話、助詞糾錯</option>
+              <option value="beginner" selected>初級 (Beginner) - 溫柔引導、放慢語速、多鼓勵</option>
+              <option value="intermediate">中級 (Intermediate) - 自然會話、助詞糾錯</option>
               <option value="advanced">上級 (Advanced) - 道地商務、細膩表達</option>
             </select>
           </div>
@@ -1312,9 +1314,21 @@
     };
 
     /* AI 設定預設值 (預設為 free_cloud 免費雲端真 AI，開箱即用) */
+    /* 舊版只有一把共用金鑰：一次性搬到「目前供應商」名下，之後每個供應商各存各的 */
+    (function migrateLegacyApiKey() {
+      const legacy = localStorage.getItem('ai_api_key');
+      if (legacy !== null) {
+        const prov = localStorage.getItem('ai_provider') || 'free_cloud';
+        if (legacy && !localStorage.getItem('ai_api_key_' + prov)) {
+          localStorage.setItem('ai_api_key_' + prov, legacy);
+        }
+        localStorage.removeItem('ai_api_key');
+      }
+    })();
+    const _initProvider = localStorage.getItem('ai_provider') || 'free_cloud';
     const aiConfig = {
-      provider: localStorage.getItem('ai_provider') || 'free_cloud',
-      apiKey: localStorage.getItem('ai_api_key') || '',
+      provider: _initProvider,
+      apiKey: localStorage.getItem('ai_api_key_' + _initProvider) || '',
       apiUrl: localStorage.getItem('ai_api_url') || '',
       level: localStorage.getItem('ai_level') || 'beginner',
       topic: localStorage.getItem('ai_topic') || 'daily'
@@ -1521,21 +1535,25 @@
         if (typeof onEndedCallback === 'function') onEndedCallback();
       };
 
-      video.onended = finishVideo;
-      video.onerror = () => {
-        console.warn('找不到 sakura_intro.mp4 或手機本機開啟受限，自動切換為插畫老師與語音朗讀');
+      let fallbackUsed = false;
+      const useFallback = () => {
+        if (fallbackUsed) return;
+        fallbackUsed = true;
         video.style.display = 'none';
         const fbSvg = document.getElementById('teacherFallbackSvg');
         if (fbSvg) fbSvg.style.display = 'block';
         speakTeacher(INTRO_VIDEO_JA, finishVideo);
       };
 
+      video.onended = finishVideo;
+      video.onerror = () => {
+        console.warn('找不到 sakura_intro.mp4 或手機本機開啟受限，自動切換為插畫老師與語音朗讀');
+        useFallback();
+      };
+
       video.play().catch(err => {
         console.warn('影片播放受限：', err);
-        video.style.display = 'none';
-        const fbSvg = document.getElementById('teacherFallbackSvg');
-        if (fbSvg) fbSvg.style.display = 'block';
-        speakTeacher(INTRO_VIDEO_JA, finishVideo);
+        useFallback();
       });
     }
 
@@ -1591,6 +1609,7 @@
       // 老師切換舞台即時開場白
       teacherLiveQuote.textContent = `「${scenario.greetingJa}」`;
       state.history = [];
+      state.difyConversationId = '';
       state.openSeq = (state.openSeq || 0) + 1;
       if (announce) {
         openScenario(scenario, state.openSeq);
@@ -1601,6 +1620,7 @@
     async function openScenario(scenario, seq) {
       const aiReady = aiConfig.provider === 'gemini' && aiConfig.apiKey;
       if (!aiReady) {
+        state.history.push({ role: 'assistant', content: scenario.greetingJa });
         appendTeacherMessage(scenario.greetingJa, scenario.greetingZh);
         return;
       }
@@ -1614,7 +1634,7 @@
       } catch (err) {
         console.error('開場 AI 請求錯誤：', err);
         if (seq !== state.openSeq) return;
-        state.history = [];
+        state.history = [{ role: 'assistant', content: scenario.greetingJa }];
         showAIErrorNotice(err);
         appendTeacherMessage(scenario.greetingJa, scenario.greetingZh);
       }
@@ -1647,6 +1667,7 @@
      * 點擊推薦金句：自動填入並送出對話
      */
     function handleChipClick(text) {
+      if (state.busy) return;
       keyboardInput.value = text;
       handleStudentSubmission(text);
     }
@@ -1977,6 +1998,7 @@
       }
 
       if (!state.isRecording) {
+        if (state.busy) return; // 老師還在思考，先不要開始錄音
         // 先以 getUserMedia 觸發/確保瀏覽器麥克風硬體授權
         if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
           try {
@@ -2054,7 +2076,11 @@
      * 送出學生回答，並由 AI 產生生動的專屬回覆與糾錯
      */
     async function handleStudentSubmission(studentText) {
-      const cleanText = studentText.trim();
+      const cleanText = (studentText || '').trim();
+      if (!cleanText || state.busy) return;
+      state.busy = true;
+      const seq = state.openSeq;
+
       appendStudentMessage(cleanText);
 
       // 加入歷史記憶
@@ -2067,7 +2093,8 @@
       try {
         // 呼叫 AI 核心
         const aiResponse = await requestAICoachResponse(cleanText, state.history);
-        
+        if (seq !== state.openSeq) return; // 等待期間已切換情境，丟棄過期回應
+
         // 記錄 AI 回應到歷史
         state.history.push({ role: 'assistant', content: aiResponse.speechText });
 
@@ -2075,11 +2102,14 @@
         appendTeacherMessage(aiResponse.speechText, aiResponse.translationText, aiResponse.feedbackHTML);
       } catch (err) {
         console.error('AI 請求錯誤：', err);
+        if (seq !== state.openSeq) return;
         // 若 API 發生問題，使用備用本機智慧回應
         const fallback = generateOfflineResponse(cleanText);
         state.history.push({ role: 'assistant', content: fallback.speechText });
         showAIErrorNotice(err);
         appendTeacherMessage(fallback.speechText, fallback.translationText, fallback.feedbackHTML);
+      } finally {
+        state.busy = false;
       }
     }
 
@@ -2104,6 +2134,13 @@
     /**
      * 0. 呼叫免金鑰雲端真 AI（開箱即用，讓さくら先生具備真 AI 思考大腦）
      */
+    /** 取最近 n 則對話，並移除開頭的 assistant 訊息，確保第一則是 user */
+    function trimHistory(history, n) {
+      const h = history.slice(-n);
+      while (h.length && h[0].role !== 'user') h.shift();
+      return h;
+    }
+
     async function callFreeCloudAPI(history) {
       const endpoint = 'https://text.pollinations.ai/openai/chat/completions';
       const activeScenario = SCENARIOS_DATA[aiConfig.topic] || SCENARIOS_DATA.daily;
@@ -2135,7 +2172,7 @@ ${activeScenario.fewShot}
 
       const messages = [
         { role: 'system', content: systemPrompt },
-        ...history.slice(-6)
+        ...trimHistory(history, 6)
       ];
 
       const controller = new AbortController();
@@ -2176,6 +2213,7 @@ ${activeScenario.fewShot}
             topic: aiConfig.topic
           },
           query: query,
+          conversation_id: state.difyConversationId || '',
           response_mode: "blocking",
           user: "student-user"
         })
@@ -2183,7 +2221,8 @@ ${activeScenario.fewShot}
 
       if (!res.ok) throw new Error(`Dify API 錯誤 HTTP ${res.status}`);
       const data = await res.json();
-      return parseAIOutputToCards(data.answer || "お返事を受け取りました！");
+      if (data.conversation_id) state.difyConversationId = data.conversation_id;
+      return parseJSONorRawAIResponse(data.answer || "お返事を受け取りました！");
     }
 
     /**
@@ -2195,7 +2234,7 @@ ${activeScenario.fewShot}
 
       if (aiConfig.provider === 'grok') {
         endpoint = 'https://api.x.ai/v1/chat/completions';
-        model = 'grok-beta';
+        model = 'grok-4.3';
       } else if (aiConfig.provider === 'deepseek') {
         endpoint = 'https://api.deepseek.com/chat/completions';
         model = 'deepseek-chat';
@@ -2231,7 +2270,7 @@ ${activeScenario.fewShot}
 
       const messages = [
         { role: 'system', content: systemPrompt },
-        ...history.slice(-6)
+        ...trimHistory(history, 6)
       ];
 
       const res = await fetch(endpoint, {
@@ -2283,7 +2322,7 @@ ${sc.fewShot}
 
     async function callGeminiAPI(history) {
       // 依序嘗試；某個模型忙碌(503)、額度滿(429)或逾時時，自動換下一個。若有模型失效可在此調整名稱。
-      const GEMINI_MODELS = ['gemini-3.1-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+      const GEMINI_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'];
       const TIMEOUT_MS = 9000;
 
       const contents = history.slice(-8).map(m => ({
@@ -2345,6 +2384,9 @@ ${sc.fewShot}
         const jsonMatch = text.match(/\{[\s\S]*\}/);
         if (jsonMatch) {
           const parsed = JSON.parse(jsonMatch[0]);
+          if (!parsed.speech_ja || typeof parsed.speech_ja !== 'string') {
+            throw new SyntaxError('AI 回覆缺少 speech_ja 欄位');
+          }
           let feedbackCards = [];
           if (parsed.praise) {
             feedbackCards.push(`
@@ -2378,7 +2420,7 @@ ${sc.fewShot}
           ` : '';
 
           return {
-            speechText: parsed.speech_ja || text,
+            speechText: parsed.speech_ja,
             translationText: parsed.translation_zh || "",
             feedbackHTML: cardHTML
           };
@@ -2387,6 +2429,10 @@ ${sc.fewShot}
         console.warn('JSON 解析失敗，轉為普通文字輸出：', e);
       }
 
+      // 看起來是壞掉的 JSON：不要把原始 JSON 念出來，交給呼叫端改用離線備援
+      if (/^\s*[\{\[]/.test(text) || /"speech_ja"/.test(text)) {
+        throw new Error('AI 回覆格式不正確（非有效 JSON）');
+      }
       return parseAIOutputToCards(text);
     }
 
@@ -2433,7 +2479,7 @@ ${sc.fewShot}
       }
 
       // 時態檢測: 昨日 + 現在式
-      if (/(昨日|きのう|先週).+(ます|です)(?!でした|ました)/.test(clean)) {
+      if (/(昨日|きのう|先週)/.test(clean) && /(ます|です)[。！!？?\s]*$/.test(clean) && !/(かったです|今日|今|明日|あした|これから)/.test(clean)) {
         mistakes.push("「昨日」のことなので過去形にしましょう。「〜ました／〜でした」を使います。");
       }
 
@@ -2593,7 +2639,7 @@ ${sc.fewShot}
     function handleManualSubmit(e) {
       e.preventDefault();
       const val = keyboardInput.value;
-      if (!val || !val.trim()) return;
+      if (!val || !val.trim() || state.busy) return;
       keyboardInput.value = '';
       handleStudentSubmission(val);
     }
@@ -2630,6 +2676,13 @@ ${sc.fewShot}
       document.getElementById('settingsModal').classList.remove('open');
     }
 
+    /** 切換供應商時載入「該供應商」自己的金鑰，避免把 A 家金鑰送到 B 家 */
+    function onProviderChange() {
+      const p = document.getElementById('cfgProvider').value;
+      document.getElementById('cfgApiKey').value = localStorage.getItem('ai_api_key_' + p) || '';
+      updateProviderFields();
+    }
+
     function updateProviderFields() {
       const p = document.getElementById('cfgProvider').value;
       const grpKey = document.getElementById('groupApiKey');
@@ -2639,7 +2692,7 @@ ${sc.fewShot}
       if (p === 'free_cloud') {
         grpKey.style.display = 'none';
         grpUrl.style.display = 'none';
-        help.textContent = '🌟 內建雲端 AI 核心：完全免費、免金鑰！さくら先生會像真人一樣根據您的發言靈活對話與智慧糾錯。';
+        help.textContent = '🌟 免費雲端 AI：免金鑰，さくら先生會根據您的發言靈活對話與糾錯。（對話內容會送至第三方免費服務 Pollinations 處理，請勿輸入個人隱私資訊；使用人數多時可能被限流，屆時會自動改用離線模式。）';
       } else if (p === 'offline') {
         grpKey.style.display = 'none';
         grpUrl.style.display = 'none';
@@ -2660,12 +2713,14 @@ ${sc.fewShot}
         grpKey.style.display = 'flex';
         grpUrl.style.display = 'flex';
         document.getElementById('lblApiKey').textContent = 'Dify API Secret Key (app-...)：';
+        document.getElementById('cfgApiKey').placeholder = '請貼上您的 Dify Secret Key';
         document.getElementById('cfgApiUrl').placeholder = '例如 https://api.dify.ai/v1';
         help.textContent = '🚀 連接您的 Dify 應用程式！請至 Dify 後台「發布 > API 存取憑證」複製 Secret Key。';
       } else {
         grpKey.style.display = 'flex';
-        grpUrl.style.display = (p === 'deepseek') ? 'none' : 'flex';
+        grpUrl.style.display = 'none';
         document.getElementById('lblApiKey').textContent = `${p.toUpperCase()} API Key：`;
+        document.getElementById('cfgApiKey').placeholder = '請貼上您的 API Key';
         help.textContent = `連接真實的 ${p.toUpperCase()} 雲端大模型！`;
       }
     }
@@ -2674,14 +2729,15 @@ ${sc.fewShot}
       const prevTopic = aiConfig.topic;
       aiConfig.provider = document.getElementById('cfgProvider').value;
       aiConfig.apiKey = document.getElementById('cfgApiKey').value.trim();
-      aiConfig.apiUrl = document.getElementById('cfgApiUrl').value.trim();
+      aiConfig.apiUrl = aiConfig.provider === 'dify' ? document.getElementById('cfgApiUrl').value.trim() : '';
       aiConfig.level = document.getElementById('cfgLevel').value;
       aiConfig.topic = document.getElementById('cfgTopic').value;
 
       localStorage.setItem('ai_provider', aiConfig.provider);
-      localStorage.setItem('ai_api_key', aiConfig.apiKey);
+      localStorage.setItem('ai_api_key_' + aiConfig.provider, aiConfig.apiKey);
       localStorage.setItem('ai_api_url', aiConfig.apiUrl);
       localStorage.setItem('ai_level', aiConfig.level);
+      state.difyConversationId = '';
       localStorage.setItem('ai_topic', aiConfig.topic);
 
       // 儲存老師聲音選擇（空白＝自動挑選）
@@ -2699,7 +2755,15 @@ ${sc.fewShot}
       if (aiConfig.topic !== prevTopic) {
         switchScenario(aiConfig.topic, true);
       }
-      alert(`✅ 設定已儲存！當前 AI 核心：${aiConfig.provider}`);
+      showToast(`✅ 設定已儲存！當前 AI 核心：${aiConfig.provider}`);
+    }
+
+    function showToast(msg) {
+      const el = document.createElement('div');
+      el.textContent = msg;
+      el.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);max-width:90%;padding:10px 16px;background:#1e293b;color:#fff;border-radius:12px;font-size:0.85rem;z-index:9999;box-shadow:0 6px 18px rgba(0,0,0,.25);';
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 2800);
     }
 
     function updateAIBadgeUI() {
